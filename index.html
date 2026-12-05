@@ -51,6 +51,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 <!-- 첫 화면 -->
 <style>
 .today{flex:1;padding:6px 0 14px}
+.dh{font-size:13px;color:var(--mute);font-weight:800;padding:14px 0 4px}
+.empty.sm{padding:22px 12px}
 ul{list-style:none;margin:0;padding:0}
 .rec{width:100%;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;min-height:58px;padding:6px 8px;margin:0 -8px;width:calc(100% + 16px);border-radius:14px;transition:background .2s}
 .rec:active{background:var(--soft)}
@@ -257,8 +259,13 @@ let day=startOf(Date.now()),undoFn=null,tT=null;
 function renderHome(fresh,bumpB){
   const td=startOf(Date.now()),d=new Date();
   $('todayTitle').textContent=(d.getMonth()+1)+'월 '+d.getDate()+'일 '+W[d.getDay()]+'요일';
-  const L=logsOn(td).reverse();
-  $('list').innerHTML=L.length?L.map(l=>recRow(l,l.id===fresh)).join(''):'<li class="empty"><b>오늘 기록이 없어요</b>아래 버튼을 누르면 지금 시각과 위치가 기록돼요</li>';
+  // 자정이 지나도 기록이 사라진 것처럼 보이지 않게 오늘 + 어제를 함께 보여준다
+  const L=logsOn(td).reverse(),Y=logsOn(addDays(td,-1)).reverse();
+  let h='';
+  if(L.length)h+=(Y.length?'<li class="dh">오늘</li>':'')+L.map(l=>recRow(l,l.id===fresh)).join('');
+  else h+='<li class="empty'+(Y.length?' sm':'')+'"><b>오늘 기록이 없어요</b>아래 버튼을 누르면 지금 시각과 위치가 기록돼요</li>';
+  if(Y.length)h+='<li class="dh">어제 · '+Y.length+'회</li>'+Y.map(l=>recRow(l)).join('');
+  $('list').innerHTML=h;
   S.btns.forEach(b=>{
     const last=S.logs.filter(l=>l.b===b.id).reduce((m,l)=>Math.max(m,l.ts),0),n=logsOn(td,b.id).length;
     const txt=last?(startOf(last)===td?'마지막 ':(new Date(last).getMonth()+1)+'/'+new Date(last).getDate()+' ')+hm(last):'기록 없음';
@@ -393,6 +400,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 $('undo').onclick=()=>{if(undoFn){undoFn();undoFn=null;save();rerender()}$('toast').classList.remove('on')};
 renderHome();
 checkPerm();
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+let curDay=startOf(Date.now());
+setInterval(()=>{const d=startOf(Date.now());if(d!==curDay){curDay=d;renderHome()}},30000);
 try{navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted')startWatch()}).catch(()=>{})}catch(e){}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&watchId==null&&lastPos)startWatch()});
 setInterval(()=>renderHome(),60000);
