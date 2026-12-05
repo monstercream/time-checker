@@ -140,6 +140,9 @@ li.new .ic.land{visibility:visible;animation:land .45s var(--spring)}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;font-size:11px;color:var(--mute);text-align:center;margin-top:4px}
 .days .sel{color:var(--ink);font-weight:800}
 .more{display:flex;gap:8px;flex-wrap:wrap;margin:30px 0 max(30px,env(safe-area-inset-bottom))}
+.acct{background:var(--soft);border-radius:20px;padding:14px;display:flex;align-items:center;gap:12px;margin-top:10px}
+.acct .who{flex:1;font-size:14px;color:var(--mute);line-height:1.4}.acct .who b{display:block;color:var(--ink);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct .pill{background:var(--bg);flex:none}.acct .pill.pri{background:var(--ink);color:var(--bg)}
 .pill{border:0;background:var(--soft);border-radius:14px;min-height:46px;padding:0 16px;font-size:15px;font-weight:800;transition:transform .35s var(--spring)}
 .pill:active{transform:scale(.94);transition-duration:.08s}
 </style>
@@ -154,6 +157,7 @@ li.new .ic.land{visibility:visible;animation:land .45s var(--spring)}
   <div class="weeks" id="weeks"></div>
   <div class="sec"><b>기록</b><span>누르면 수정</span></div>
   <ul id="dayList"></ul>
+  <div id="acctSec" hidden><div class="sec"><b>계정</b><span>기록을 Google 계정에 보관</span></div><div class="acct" id="acct"></div></div>
   <div class="more"><button class="pill" id="addLog">+ 기록 추가</button><button class="pill" id="editBtns">버튼 이름</button></div>
 </div>
 
@@ -236,7 +240,8 @@ try{
     if(v2&&Array.isArray(v2.logs)){const map={0:1,1:0};S.logs=v2.logs.filter(l=>l.b in map).map(l=>({...l,b:map[l.b]}))}
     else{const v1=JSON.parse(localStorage.getItem('timeChecker.v1')||'[]');if(Array.isArray(v1))S.logs=v1.map(ts=>({id:ts+'-a',b:1,ts}))}}
 }catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{saveLocal();if(cloud&&cloud.ready)pushDiff()};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
 const p2=n=>String(n).padStart(2,'0');
@@ -364,6 +369,58 @@ const open=h=>{$('sheet').innerHTML=h;$('ov').classList.add('on')};
 const close=()=>{$('ov').classList.remove('on');setTimeout(()=>{if(recMap&&!$('ov').classList.contains('on')){recMap.remove();recMap=null}},320)};
 const toLocal=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes())};
 const rerender=()=>{renderHome();if(!$('stats').hidden)renderStats()};
+
+/* ---- Google 로그인 + Firestore 동기화 ----
+   FB_CONFIG에 Firebase 콘솔의 firebaseConfig를 넣으면 통계 화면에 로그인이 나타난다.
+   데이터: users/{uid} {btns}, users/{uid}/logs/{id} {b, ts, loc} */
+const FB_CONFIG=null;
+const FB='https://www.gstatic.com/firebasejs/13.4.0/';
+const CLOUD_FLAG='timeChecker.cloud';
+let cloud=null,fbMods=null,acctState={user:null,status:'',busy:false};
+const strip=l=>{const o={b:l.b,ts:l.ts};if(l.loc)o.loc={lat:l.loc.lat,lng:l.loc.lng,...(l.loc.acc!=null?{acc:l.loc.acc}:{})};return o};
+async function fbLoad(){if(fbMods)return fbMods;
+  const [app,auth,fs]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-firestore.js')]);
+  const a=app.initializeApp(FB_CONFIG);
+  const au=auth.initializeAuth(a,{persistence:[auth.indexedDBLocalPersistence,auth.browserLocalPersistence],popupRedirectResolver:auth.browserPopupRedirectResolver});
+  const db=fs.initializeFirestore(a,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})});
+  fbMods={auth,fs,au,db};
+  auth.onAuthStateChanged(au,u=>{acctState.user=u;if(u)startSync(u);else stopSync();renderAcct()});
+  auth.getRedirectResult(au).catch(()=>{});
+  return fbMods}
+function pushDiff(){const {fs,db}=fbMods,{uid,synced}=cloud;
+  const cur=new Map(S.logs.map(l=>[l.id,JSON.stringify(strip(l))]));
+  for(const [id,js] of cur)if(synced.get(id)!==js){synced.set(id,js);fs.setDoc(fs.doc(db,'users',uid,'logs',id),JSON.parse(js)).catch(e=>console.warn(e))}
+  for(const id of [...synced.keys()])if(!cur.has(id)){synced.delete(id);fs.deleteDoc(fs.doc(db,'users',uid,'logs',id)).catch(e=>console.warn(e))}
+  const bj=JSON.stringify(S.btns);if(cloud.btns!==bj){cloud.btns=bj;fs.setDoc(fs.doc(db,'users',uid),{btns:S.btns},{merge:true}).catch(e=>console.warn(e))}}
+async function startSync(u){if(cloud&&cloud.uid===u.uid)return;stopSync();
+  const {fs,db}=fbMods;try{localStorage.setItem(CLOUD_FLAG,'1')}catch(e){}
+  cloud={uid:u.uid,synced:new Map(),btns:null,ready:false,unsubs:[]};
+  // 처음 로그인하면 이 기기의 기록을 계정에 합친다 (같은 id는 한 번만)
+  const head=await fs.getDoc(fs.doc(db,'users',u.uid)).catch(()=>null);
+  if(head&&head.exists()&&Array.isArray(head.data().btns))S.btns=head.data().btns;
+  cloud.ready=true;pushDiff();
+  cloud.unsubs.push(fs.onSnapshot(fs.collection(db,'users',u.uid,'logs'),{includeMetadataChanges:true},snap=>{
+    if(!cloud)return;
+    S.logs=snap.docs.map(d=>({id:d.id,...d.data()}));
+    cloud.synced=new Map(S.logs.map(l=>[l.id,JSON.stringify(strip(l))]));
+    acctState.status=snap.metadata.hasPendingWrites?'올리는 중…':snap.metadata.fromCache?'오프라인 · 연결되면 올라가요':'동기화됨';
+    saveLocal();rerender();renderAcct()}));
+  cloud.unsubs.push(fs.onSnapshot(fs.doc(db,'users',u.uid),d=>{if(!cloud||!d.exists())return;const b=d.data().btns;
+    if(Array.isArray(b)&&JSON.stringify(b)!==JSON.stringify(S.btns)){S.btns=b;cloud.btns=JSON.stringify(b);saveLocal();rerender()}}))}
+function stopSync(){if(!cloud)return;cloud.unsubs.forEach(f=>f());cloud=null;acctState.status=''}
+async function signIn(){acctState.busy=true;renderAcct();
+  try{const {auth,au}=await fbLoad();const pv=new auth.GoogleAuthProvider();
+    try{await auth.signInWithPopup(au,pv)}
+    catch(e){if(/popup-blocked|operation-not-supported|popup-closed-by-browser/.test(e.code||''))await auth.signInWithRedirect(au,pv);else if(!/cancelled-popup|popup-closed-by-user/.test(e.code||''))throw e}}
+  catch(e){acctState.status='로그인하지 못했어요 ('+(e.code||e.message)+')';console.warn(e)}
+  acctState.busy=false;renderAcct()}
+async function signOutNow(){try{localStorage.removeItem(CLOUD_FLAG)}catch(e){}if(fbMods)await fbMods.auth.signOut(fbMods.au);stopSync();renderAcct()}
+function renderAcct(){if(!FB_CONFIG){$('acctSec').hidden=true;return}$('acctSec').hidden=false;const u=acctState.user;
+  $('acct').innerHTML=u?'<div class="who"><b>'+esc(u.email||u.displayName||'Google 계정')+'</b>'+esc(acctState.status||'연결 중…')+'</div><button class="pill" id="sOut">로그아웃</button>'
+    :'<div class="who"><b>이 기기에만 저장 중</b>'+esc(acctState.status||'로그인하면 기록이 계정에 보관되고 다른 기기에서도 보여요')+'</div><button class="pill pri" id="sIn"'+(acctState.busy?' disabled':'')+'>'+(acctState.busy?'연결 중…':'Google 로그인')+'</button>';
+  const i=$('sIn'),o=$('sOut');if(i)i.onclick=signIn;if(o)o.onclick=signOutNow}
+if(FB_CONFIG){renderAcct();let f=null;try{f=localStorage.getItem(CLOUD_FLAG)}catch(e){}if(f==='1')fbLoad().catch(e=>console.warn(e))}
+
 
 function editLog(l){
   const isNew=!l;
