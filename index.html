@@ -165,8 +165,8 @@ li.new .ic.land{visibility:visible;animation:land .45s var(--spring)}
 .row button:active{transform:scale(.95);transition-duration:.08s}
 .row .pri{background:var(--ink);color:var(--bg)}
 .row .dng{color:#d92d20}
-.toast{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));background:var(--ink);color:var(--bg);padding:4px 4px 4px 16px;border-radius:16px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;z-index:6;white-space:nowrap;box-shadow:0 12px 30px rgba(0,0,0,.2);opacity:0;visibility:hidden;transform:translate(-50%,-14px) scale(.95);transition:opacity .2s,transform .45s var(--spring),visibility 0s .2s}
-.toast.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .2s,transform .45s var(--spring)}
+.toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:4px 4px 4px 16px;border-radius:16px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;z-index:6;white-space:nowrap;box-shadow:0 12px 30px rgba(0,0,0,.2);opacity:0;visibility:hidden;transform:translate(-50%,calc(100% + 24px));transition:opacity .25s,transform .4s var(--ease),visibility 0s .4s}
+.toast.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .2s,transform .5s var(--spring)}
 .toast .ic{width:22px;height:22px;margin-right:-4px}.toast .ic svg{width:13px;height:13px}
 .toast button{border:0;background:none;color:#7fa0ff;font-weight:800;padding:0 12px;min-height:44px}
 </style>
