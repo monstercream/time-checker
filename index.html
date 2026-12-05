@@ -189,8 +189,15 @@ const CHECK='<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/>';
 const PIN='<path d="M12 21s-6.5-5.8-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2"/>';
 /* ---- 위치 ---- */
 const hasGeo=!!(navigator.geolocation);
+/* 한 번 허용되면 위치를 계속 받아 두고, 버튼을 누를 때는 받아 둔 위치를 쓴다 → 페이지를 연 동안 다시 묻지 않음 */
+let lastPos=null,watchId=null;
+const toLoc=p=>({lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy),t:Date.now()});
+function startWatch(){if(!hasGeo||watchId!=null)return;
+  try{watchId=navigator.geolocation.watchPosition(p=>{lastPos=toLoc(p)},e=>{if(e.code===1){navigator.geolocation.clearWatch(watchId);watchId=null;checkPerm()}},{enableHighAccuracy:false,maximumAge:60000})}catch(e){}}
 const getLoc=()=>new Promise(res=>{if(!hasGeo)return res(null);
-  try{navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)}),()=>{checkPerm();res(null)},{enableHighAccuracy:false,maximumAge:120000,timeout:15000})}catch(e){res(null)}});
+  const done=l=>{if(!l)return res(null);const{t,...rest}=l;res(rest)};
+  if(lastPos&&Date.now()-lastPos.t<120000)return done(lastPos);
+  try{navigator.geolocation.getCurrentPosition(p=>{lastPos=toLoc(p);startWatch();done(lastPos)},()=>{checkPerm();done(lastPos&&Date.now()-lastPos.t<600000?lastPos:null)},{enableHighAccuracy:false,maximumAge:120000,timeout:15000})}catch(e){res(null)}});
 function checkPerm(){const n=document.getElementById('locNote');if(!n)return;
   if(!hasGeo){n.hidden=true;return}
   try{navigator.permissions.query({name:'geolocation'}).then(r=>{const f=()=>{n.hidden=r.state!=='denied';n.textContent='위치 권한이 꺼져 있어서 위치 없이 기록돼요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요.'};f();r.onchange=f}).catch(()=>{})}catch(e){}}
@@ -373,6 +380,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 $('undo').onclick=()=>{if(undoFn){undoFn();undoFn=null;save();rerender()}$('toast').classList.remove('on')};
 renderHome();
 checkPerm();
+try{navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted')startWatch()}).catch(()=>{})}catch(e){}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&watchId==null&&lastPos)startWatch()});
 setInterval(()=>renderHome(),60000);
 }
 </script>
